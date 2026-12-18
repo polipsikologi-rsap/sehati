@@ -1494,7 +1494,7 @@
   </main>
 
   <!-- MODAL ADMIN: LIHAT DETAIL DIAGRAM & PENILAIAN PER ORANG -->
-  <div id="admin-detail-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="admin-detail-modal" onclick="if (event.target === this) closeAdminDetailModal()" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto space-y-4">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
         <h3 class="text-sm font-bold text-brand-navy flex items-center gap-2">
@@ -1786,6 +1786,64 @@
       }
     }
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function normalizeRespondentList(list) {
+      if (!Array.isArray(list)) return [];
+      const seenIds = new Set();
+      return list.map((item, idx) => {
+        const r = item && typeof item === "object" ? item : {};
+        const rawId = r.id !== undefined && r.id !== null ? String(r.id).trim() : "";
+        let uniqueId = rawId || `resp-row-${idx}`;
+        if (seenIds.has(uniqueId)) {
+          uniqueId = `${uniqueId}-${idx}`;
+        }
+        seenIds.add(uniqueId);
+
+        const resObj = r.results && typeof r.results === "object" ? r.results : {};
+        const depFinal = Number(resObj.depression?.final ?? r.depScore ?? 0) || 0;
+        const anxFinal = Number(resObj.anxiety?.final ?? r.anxScore ?? 0) || 0;
+        const strFinal = Number(resObj.stress?.final ?? r.strScore ?? 0) || 0;
+
+        return {
+          ...r,
+          id: uniqueId,
+          name: r.name || "Tanpa Nama",
+          age: r.age ?? "-",
+          gender: r.gender || "-",
+          phone: r.phone || "-",
+          purpose: r.purpose || "-",
+          poli: r.poli || "-",
+          timestamp: r.timestamp || "-",
+          comment: r.comment || "-",
+          results: {
+            depression: {
+              raw: Number(resObj.depression?.raw ?? Math.round(depFinal / 2)) || 0,
+              final: depFinal,
+              category: resObj.depression?.category || r.depCat || getDepressionCategory(depFinal)
+            },
+            anxiety: {
+              raw: Number(resObj.anxiety?.raw ?? Math.round(anxFinal / 2)) || 0,
+              final: anxFinal,
+              category: resObj.anxiety?.category || r.anxCat || getAnxietyCategory(anxFinal)
+            },
+            stress: {
+              raw: Number(resObj.stress?.raw ?? Math.round(strFinal / 2)) || 0,
+              final: strFinal,
+              category: resObj.stress?.category || r.strCat || getStressCategory(strFinal)
+            }
+          }
+        };
+      });
+    }
+
     async function fetchDataFromGoogleSheets() {
       if (!GOOGLE_SHEET_ENDPOINT || GOOGLE_SHEET_ENDPOINT.includes("YOUR_SCRIPT_ID")) {
         showAppNotice("Endpoint Google Sheets belum dikonfigurasi.");
@@ -1796,10 +1854,11 @@
         const json = await res.json();
         if (json && json.respondents) {
           const localData = getAccumulatedData();
-          localData.respondents = json.respondents;
-          localData.totalScreenings = json.respondents.length;
+          const normalizedRespondents = normalizeRespondentList(json.respondents);
+          localData.respondents = normalizedRespondents;
+          localData.totalScreenings = normalizedRespondents.length;
           if (json.ratings) localData.ratings = json.ratings;
-          localData.comments = json.respondents.map(r => r.comment).filter(c => c && c !== "-");
+          localData.comments = normalizedRespondents.map(r => r.comment).filter(c => c && c !== "-");
           localStorage.setItem("sehati_accumulated_data", JSON.stringify(localData));
           updateAdminAnalyticsDisplay();
           renderAdminRespondentsTable();
@@ -1809,6 +1868,7 @@
         console.log("Menggunakan state lokal tersimpan.", err);
         const localData = getAccumulatedData();
         if (localData.respondents) {
+          localData.respondents = normalizeRespondentList(localData.respondents);
           localData.comments = localData.respondents.map(r => r.comment).filter(c => c && c !== "-");
           localStorage.setItem("sehati_accumulated_data", JSON.stringify(localData));
         }
@@ -1859,7 +1919,7 @@
       data.totalScreenings += 1;
       
       const newRecord = {
-        id: "resp-" + Date.now(),
+        id: "resp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
         timestamp: new Date().toLocaleString("id-ID"),
         name: screeningUserData.name,
         age: screeningUserData.age,
@@ -1887,6 +1947,7 @@
 
       syncToGoogleSheets({
         type: "complete_screening",
+        id: newRecord.id,
         timestamp: newRecord.timestamp,
         name: newRecord.name,
         age: newRecord.age,
@@ -1938,7 +1999,7 @@
       const tbody = document.getElementById("admin-respondents-tbody");
       if (!tbody) return;
       const data = getAccumulatedData();
-      const respondents = data.respondents || [];
+      const respondents = normalizeRespondentList(data.respondents || []);
 
       if (respondents.length === 0) {
         tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-400">Belum ada data responden yang terekam.</td></tr>`;
@@ -1948,24 +2009,24 @@
       tbody.innerHTML = respondents.map((r, idx) => `
         <tr class="hover:bg-slate-50 transition">
           <td class="py-3 px-3">
-            <span class="font-bold text-slate-900 block">${r.name}</span>
-            <span class="text-[10px] text-slate-400">${r.timestamp}</span>
+            <span class="font-bold text-slate-900 block">${escapeHtml(r.name)}</span>
+            <span class="text-[10px] text-slate-400">${escapeHtml(r.timestamp)}</span>
           </td>
           <td class="py-3 px-3 text-slate-600">
-            ${r.age} thn • ${r.gender}<br>
-            <span class="text-[10px] text-slate-500">${r.phone}</span>
+            ${escapeHtml(r.age)} thn • ${escapeHtml(r.gender)}<br>
+            <span class="text-[10px] text-slate-500">${escapeHtml(r.phone)}</span>
           </td>
           <td class="py-3 px-3 text-slate-600">
-            <strong class="text-slate-800">${r.purpose || '-'}</strong><br>
-            <span class="text-[10px] text-brand-teal font-semibold">Poli: ${r.poli || '-'}</span>
+            <strong class="text-slate-800">${escapeHtml(r.purpose || '-')}</strong><br>
+            <span class="text-[10px] text-brand-teal font-semibold">Poli: ${escapeHtml(r.poli || '-')}</span>
           </td>
           <td class="py-3 px-3">
-            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-brand-teal mb-0.5">Dep: ${r.results.depression.final} (${r.results.depression.category})</span><br>
-            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 mb-0.5">Anx: ${r.results.anxiety.final} (${r.results.anxiety.category})</span><br>
-            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700">Str: ${r.results.stress.final} (${r.results.stress.category})</span>
+            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-brand-teal mb-0.5">Dep: ${r.results.depression.final} (${escapeHtml(r.results.depression.category)})</span><br>
+            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 mb-0.5">Anx: ${r.results.anxiety.final} (${escapeHtml(r.results.anxiety.category)})</span><br>
+            <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700">Str: ${r.results.stress.final} (${escapeHtml(r.results.stress.category)})</span>
           </td>
           <td class="py-3 px-3 text-right">
-            <button onclick="openAdminRespondentDetail('${r.id}')" class="px-3 py-1.5 bg-brand-teal text-white rounded-lg text-xs font-bold hover:bg-brand-teal-dark transition">
+            <button type="button" onclick="openAdminRespondentDetail(${idx})" class="px-3 py-1.5 bg-brand-teal text-white rounded-lg text-xs font-bold hover:bg-brand-teal-dark transition cursor-pointer">
               Lihat Diagram
             </button>
           </td>
@@ -1973,24 +2034,41 @@
       `).join("");
     }
 
-    function openAdminRespondentDetail(id) {
+    function openAdminRespondentDetail(indexOrId) {
       const data = getAccumulatedData();
-      const r = (data.respondents || []).find(x => x.id === id);
+      const respondents = normalizeRespondentList(data.respondents || []);
+      let r = null;
+
+      if (typeof indexOrId === "number" && indexOrId >= 0 && indexOrId < respondents.length) {
+        r = respondents[indexOrId];
+      } else {
+        const numericIdx = Number(indexOrId);
+        if (Number.isInteger(numericIdx) && numericIdx >= 0 && numericIdx < respondents.length && String(numericIdx) === String(indexOrId)) {
+          r = respondents[numericIdx];
+        } else {
+          r = respondents.find(x => String(x.id) === String(indexOrId)) || null;
+        }
+      }
+
       if (!r) return;
 
-      const depPct = Math.min(100, Math.round((r.results.depression.final / 42) * 100));
-      const anxPct = Math.min(100, Math.round((r.results.anxiety.final / 42) * 100));
-      const strPct = Math.min(100, Math.round((r.results.stress.final / 42) * 100));
+      const depFinal = Number(r.results.depression.final) || 0;
+      const anxFinal = Number(r.results.anxiety.final) || 0;
+      const strFinal = Number(r.results.stress.final) || 0;
+
+      const depPct = Math.max(0, Math.min(100, Math.round((depFinal / 42) * 100)));
+      const anxPct = Math.max(0, Math.min(100, Math.round((anxFinal / 42) * 100)));
+      const strPct = Math.max(0, Math.min(100, Math.round((strFinal / 42) * 100)));
 
       const modalContent = document.getElementById("admin-modal-content");
       modalContent.innerHTML = `
         <div class="p-3 bg-slate-50 rounded-xl space-y-1">
-          <p><strong>Nama:</strong> ${r.name} (${r.age} tahun, ${r.gender})</p>
-          <p><strong>No. Telp / WA:</strong> ${r.phone}</p>
-          <p><strong>Tujuan Kedatangan:</strong> ${r.purpose || '-'}</p>
-          <p><strong>Poli yang Dituju:</strong> ${r.poli || '-'}</p>
-          <p><strong>Waktu Skrining:</strong> ${r.timestamp}</p>
-          <p><strong>Komentar Survei:</strong> "${r.comment}"</p>
+          <p><strong>Nama:</strong> ${escapeHtml(r.name)} (${escapeHtml(r.age)} tahun, ${escapeHtml(r.gender)})</p>
+          <p><strong>No. Telp / WA:</strong> ${escapeHtml(r.phone)}</p>
+          <p><strong>Tujuan Kedatangan:</strong> ${escapeHtml(r.purpose || '-')}</p>
+          <p><strong>Poli yang Dituju:</strong> ${escapeHtml(r.poli || '-')}</p>
+          <p><strong>Waktu Skrining:</strong> ${escapeHtml(r.timestamp)}</p>
+          <p><strong>Komentar Survei:</strong> "${escapeHtml(r.comment || '-')}"</p>
         </div>
 
         <div class="space-y-3 pt-2">
@@ -1998,37 +2076,40 @@
           
           <div>
             <div class="flex justify-between font-bold mb-1">
-              <span>Depresi: ${r.results.depression.final}</span>
-              <span class="text-brand-teal">${r.results.depression.category}</span>
+              <span>Depresi: ${depFinal}</span>
+              <span class="text-brand-teal">${escapeHtml(r.results.depression.category)}</span>
             </div>
             <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-              <div class="bg-brand-teal h-full" style="width: ${depPct}%"></div>
+              <div class="bg-brand-teal h-full transition-all duration-300" style="width: ${depPct}%"></div>
             </div>
           </div>
 
           <div>
             <div class="flex justify-between font-bold mb-1">
-              <span>Kecemasan: ${r.results.anxiety.final}</span>
-              <span class="text-sky-600">${r.results.anxiety.category}</span>
+              <span>Kecemasan: ${anxFinal}</span>
+              <span class="text-sky-600">${escapeHtml(r.results.anxiety.category)}</span>
             </div>
             <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-              <div class="bg-sky-500 h-full" style="width: ${anxPct}%"></div>
+              <div class="bg-sky-500 h-full transition-all duration-300" style="width: ${anxPct}%"></div>
             </div>
           </div>
 
           <div>
             <div class="flex justify-between font-bold mb-1">
-              <span>Stres: ${r.results.stress.final}</span>
-              <span class="text-amber-600">${r.results.stress.category}</span>
+              <span>Stres: ${strFinal}</span>
+              <span class="text-amber-600">${escapeHtml(r.results.stress.category)}</span>
             </div>
             <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-              <div class="bg-amber-500 h-full" style="width: ${strPct}%"></div>
+              <div class="bg-amber-500 h-full transition-all duration-300" style="width: ${strPct}%"></div>
             </div>
           </div>
         </div>
       `;
 
       document.getElementById("admin-detail-modal").classList.remove("hidden");
+      if (window.lucide) {
+        lucide.createIcons();
+      }
     }
 
     function closeAdminDetailModal() {
