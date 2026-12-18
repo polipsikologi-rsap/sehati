@@ -778,7 +778,7 @@
         </p>
       </div>
 
-      <div id="public-psychologist-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div id="public-psychologist-grid" class="flex flex-wrap justify-center gap-6">
       </div>
     </section>
 
@@ -2551,9 +2551,29 @@
       const container = document.getElementById("public-psychologist-grid");
       if (!container) return;
       const psychologists = await getPsychologists();
+      const activePsychologists = psychologists.filter(p => p.active !== false);
 
-      container.innerHTML = psychologists
-        .filter(p => p.active !== false)
+      if (activePsychologists.length === 0) {
+        container.innerHTML = `
+          <div class="w-full max-w-md bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center text-xs text-slate-500">
+            Belum ada profil psikolog aktif yang ditampilkan saat ini.
+          </div>
+        `;
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+
+      const count = activePsychologists.length;
+      let cardWidthClass = "w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(25%-1.125rem)]";
+      if (count === 1) {
+        cardWidthClass = "w-full max-w-sm";
+      } else if (count === 2) {
+        cardWidthClass = "w-full sm:w-[calc(50%-0.75rem)] max-w-sm";
+      } else if (count === 3) {
+        cardWidthClass = "w-full md:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)] max-w-sm";
+      }
+
+      container.innerHTML = activePsychologists
         .map(p => {
           const isAvail = p.availability;
           const statusBadge = isAvail
@@ -2565,7 +2585,7 @@
                </span>`;
 
           return `
-            <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-brand-teal transition">
+            <div class="${cardWidthClass} bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-brand-teal transition">
               <div>
                 <div class="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4 border border-slate-200">
                   <i data-lucide="user" class="w-8 h-8"></i>
@@ -2581,7 +2601,7 @@
           `;
         }).join("");
 
-      lucide.createIcons();
+      if (window.lucide) lucide.createIcons();
     }
 
     let isAdminAuthenticated = false;
